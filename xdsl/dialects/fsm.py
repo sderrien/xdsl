@@ -478,7 +478,11 @@ class HWInstanceOp(IRDLOperation):
     inst_name = attr_def(SymbolNameConstraint(), attr_name="name")
     machine = attr_def(FlatSymbolRefAttrConstr)
     inputs = var_operand_def()
-    clock = operand_def(signlessIntegerLike)
+    # CIRCT hardware-style FSM instances are clocked from the Seq dialect.  The
+    # clock operand may therefore carry `!seq.clock`, not only a signless
+    # integer-like value.  Keep this typed operand broad enough for the CIRCT IR
+    # emitted by OpenHLS while preserving the reset/data consistency checks below.
+    clock = operand_def(Attribute)
     reset = operand_def(signlessIntegerLike)
 
     outputs = var_result_def()
