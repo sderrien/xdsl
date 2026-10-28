@@ -1,3 +1,9 @@
+"""Typed xDSL operation and type definitions for the LLVM dialect.
+
+The dialect preserves LLVM IR constructs in xDSL form so frontend imports and
+backend lowering can inspect and transform them without parsing textual IR.
+"""
+
 from __future__ import annotations
 
 from abc import ABC
@@ -2544,7 +2550,16 @@ class SIToFPOp(GenericCastOp):
 
 @irdl_op_definition
 class FPExtOp(GenericCastOp):
+    """Convert a floating-point value to a wider floating-point type."""
+
     name = "llvm.fpext"
+
+
+@irdl_op_definition
+class FPTruncOp(GenericCastOp):
+    """Convert a floating-point value to a narrower floating-point type."""
+
+    name = "llvm.fptrunc"
 
 
 @irdl_op_definition
@@ -2891,6 +2906,7 @@ LLVM = Dialect(
         FMulOp,
         FNegOp,
         FPExtOp,
+        FPTruncOp,
         FRemOp,
         FSqrtOp,
         FSubOp,

@@ -1,3 +1,9 @@
+"""Lower typed LLVM-dialect operations to llvmlite IR instructions.
+
+This module is the final typed-operation conversion layer used when xDSL LLVM
+IR is emitted for execution or downstream LLVM tooling.
+"""
+
 from collections.abc import Callable
 from typing import cast
 
@@ -106,6 +112,7 @@ _CAST_OP_NAMES: dict[type[Operation], str] = {
     llvm.IntToPtrOp: "inttoptr",
     llvm.BitcastOp: "bitcast",
     llvm.FPExtOp: "fpext",
+    llvm.FPTruncOp: "fptrunc",
     llvm.SIToFPOp: "sitofp",
 }
 
