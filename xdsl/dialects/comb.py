@@ -400,7 +400,7 @@ class ICmpOp(TwoStateOperation, ABC):
 
 @irdl_op_definition
 class ParityOp(TwoStateOperation):
-    """Parity"""
+    """XOR-reduce an integer to one bit, as in CIRCT's comb dialect."""
 
     name = "comb.parity"
 
@@ -416,28 +416,30 @@ class ParityOp(TwoStateOperation):
         operand = SSAValue.get(operand)
         return super().__init__(
             operands=[operand],
-            result_types=[operand.type],
+            result_types=[IntegerType(1)],
             has_two_state_semantics=has_two_state_semantics,
             attributes=attr_dict,
         )
 
     @classmethod
     def parse(cls, parser: Parser):
+        """Read the operand type; the result is always i1."""
         has_two_state_semantics = cls.parse_optional_two_state_keyword(parser)
         op = parser.parse_unresolved_operand()
         attr_dict = parser.parse_optional_attr_dict()
         parser.parse_punctuation(":")
-        result_type = parser.parse_type()
-        op = parser.resolve_operand(op, result_type)
+        input_type = parser.parse_type()
+        op = parser.resolve_operand(op, input_type)
         return cls(op, has_two_state_semantics, attr_dict)
 
     def print(self, printer: Printer):
+        """Print the operand type to preserve wide parity inputs on round-trip."""
         self.print_optional_two_state_keyword(printer)
         printer.print_string(" ")
         printer.print_ssa_value(self.input)
         printer.print_op_attributes(self.attributes)
         printer.print_string(" : ")
-        printer.print_attribute(self.result.type)
+        printer.print_attribute(self.input.type)
 
 
 @irdl_op_definition
