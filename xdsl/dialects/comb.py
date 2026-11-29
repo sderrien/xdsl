@@ -16,6 +16,8 @@ from collections.abc import Mapping, Sequence
 from typing import ClassVar
 
 from xdsl.dialects.builtin import (
+    ArrayAttr,
+    BoolAttr,
     I32,
     I64,
     IntegerAttr,
@@ -32,10 +34,12 @@ from xdsl.irdl import (
     opt_prop_def,
     prop_def,
     result_def,
+    traits_def,
     var_operand_def,
 )
 from xdsl.parser import Parser
 from xdsl.printer import Printer
+from xdsl.traits import Pure
 from xdsl.utils.exceptions import VerifyException
 from xdsl.utils.hints import isa
 
@@ -61,6 +65,8 @@ class TwoStateOperation(IRDLOperation, ABC):
     """
 
     two_state = opt_prop_def(UnitAttr, prop_name="twoState")
+
+    traits = traits_def(Pure())
 
     def __init__(
         self: TwoStateOperation,
@@ -460,6 +466,8 @@ class ExtractOp(IRDLOperation):
     low_bit = prop_def(IntegerAttr[I32], prop_name="lowBit")
     result = result_def(IntegerType)
 
+    traits = traits_def(Pure())
+
     def __init__(
         self,
         operand: Operation | SSAValue,
@@ -543,6 +551,8 @@ class ConcatOp(IRDLOperation):
     inputs = var_operand_def(IntegerType)
     result = result_def(IntegerType)
 
+    traits = traits_def(Pure())
+
     def __init__(
         self,
         ops: Sequence[SSAValue | Operation],
@@ -613,6 +623,8 @@ class ReplicateOp(IRDLOperation):
 
     input = operand_def(IntegerType)
     result = result_def(IntegerType)
+
+    traits = traits_def(Pure())
 
     def __init__(
         self,
@@ -705,6 +717,93 @@ class MuxOp(TwoStateOperation):
         printer.print_attribute(self.result.type)
 
 
+@irdl_op_definition
+class TruthTableOp(IRDLOperation):
+    """Represent a fully elaborated Boolean truth table.
+
+    Role:
+    Mirror CIRCT's native ``comb.truth_table`` operation in the xDSL dialect so
+    OpenHLS can preserve compact FPGA LUT structure across its typed Python
+    lowering boundary.
+
+    Goal:
+    Avoid manufacturing CIRCT MLIR text or prematurely expanding a Boolean LUT
+    into compare/mux logic. Inputs follow CIRCT's MSB-to-LSB order and the table
+    follows ascending binary index order.
+    """
+
+    name = "comb.truth_table"
+
+    inputs = var_operand_def(IntegerType(1))
+    lookup_table = prop_def(ArrayAttr[BoolAttr], prop_name="lookupTable")
+    result = result_def(IntegerType(1))
+
+    traits = traits_def(Pure())
+
+    def __init__(
+        self,
+        inputs: Sequence[SSAValue | Operation],
+        lookup_table: Sequence[bool | int] | ArrayAttr[BoolAttr],
+    ):
+        """Build one typed truth table from i1 inputs and Boolean entries.
+
+        Role:
+        Normalize Python truth-table entries into the exact ArrayAttr property
+        expected by CIRCT.
+
+        Goal:
+        Keep construction typed and make malformed table sizes fail during xDSL
+        verification rather than in Verilog export.
+        """
+
+        if not isinstance(lookup_table, ArrayAttr):
+            lookup_table = ArrayAttr(
+                BoolAttr.from_bool(bool(value)) for value in lookup_table
+            )
+        super().__init__(
+            operands=[inputs],
+            result_types=[IntegerType(1)],
+            properties={"lookupTable": lookup_table},
+        )
+
+    def verify_(self) -> None:
+        """Require the complete 2^N table mandated by CIRCT semantics."""
+
+        expected_entries = 1 << len(self.inputs)
+        if len(self.lookup_table) != expected_entries:
+            raise VerifyException(
+                "comb.truth_table requires exactly 2^input_count entries "
+                f"(expected {expected_entries}, got {len(self.lookup_table)})"
+            )
+
+    @classmethod
+    def parse(cls, parser: Parser):
+        """Parse CIRCT's compact form, including zero-input constant tables."""
+
+        inputs = parser.parse_optional_undelimited_comma_separated_list(
+            parser.parse_optional_unresolved_operand, parser.parse_unresolved_operand
+        ) or []
+        parser.parse_punctuation("->")
+        lookup_table = parser.parse_attribute()
+        if not isinstance(lookup_table, ArrayAttr) or not all(
+            isinstance(value, IntegerAttr) and value.type == IntegerType(1)
+            for value in lookup_table
+        ):
+            parser.raise_error("expected an array of Boolean truth-table entries")
+        resolved = parser.resolve_operands(
+            inputs, [IntegerType(1)] * len(inputs), parser.pos
+        )
+        return cls(resolved, lookup_table)
+
+    def print(self, printer: Printer):
+        """Print the native CIRCT custom assembly accepted by circt-opt."""
+
+        printer.print_string(" ")
+        printer.print_list(self.inputs, printer.print_ssa_value)
+        printer.print_string(" -> ")
+        printer.print_attribute(self.lookup_table)
+
+
 Comb = Dialect(
     "comb",
     [
@@ -727,5 +826,6 @@ Comb = Dialect(
         ConcatOp,
         ReplicateOp,
         MuxOp,
+        TruthTableOp,
     ],
 )
